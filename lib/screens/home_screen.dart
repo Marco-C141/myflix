@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import '../models/movie.dart'; // Ensure this import exists
+import '../models/movie.dart';
+import 'movie_detail_screen.dart'; // Pantalla de detalles
+import 'watchlist_screen.dart';   // Pantalla de lista de espera
 
 class HomeScreen extends StatefulWidget {
   final List<Movie> initialMovies;
 
-  // Get the movies from the splash screen through the constructor
   const HomeScreen({super.key, required this.initialMovies});
 
   @override
@@ -12,63 +13,76 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Flag to handle the collapse/expand of filters
-  bool _isFiltersExpanded = true;
+  // --- VARIABLES DE ESTADO ---
   
-  // Holds the current movies to display. Modified by filters
-  List<Movie> _filteredMovies = []; 
+  // 1. Lista que se muestra en pantalla (filtrada)
+  List<Movie> _filteredMovies = [];
 
-  // The data users have selected
+  // 2. IDs de las películas guardadas en "Ver más tarde"
+  final Set<String> _watchlistIds = {};
+
+  // 3. Estado de los filtros
+  bool _isFiltersExpanded = true;
   final List<String> _includedGenres = [];
   final List<String> _excludedGenres = [];
-
-  // List of all available genres
+  
+  // 4. Lista maestra de géneros (se llena dinámicamente)
   List<String> _allGenres = [];
 
-
-  // Controllers for text inputs
+  // 5. Controladores para los Inputs
   final _minRatingController = TextEditingController();
   final _maxRatingController = TextEditingController();
   final _minVotesController = TextEditingController();
 
+  @override
+  void initState() {
+    super.initState();
+    // Al inicio, mostramos todas las películas
+    _filteredMovies = widget.initialMovies;
+    _extractUniqueGenres();
+  }
 
+  @override
+  void dispose() {
+    _minRatingController.dispose();
+    _maxRatingController.dispose();
+    _minVotesController.dispose();
+    super.dispose();
+  }
 
-  // -----------------< FUNCTIONS >-------------------------
+  // --- LÓGICA DE DATOS ---
 
+  // Extrae los géneros únicos del JSON cargado
   void _extractUniqueGenres() {
-    final Set<String> uniqueGenres = {}; // Prevent duplicates with Set
+    final Set<String> uniqueGenres = {};
     for (var movie in widget.initialMovies) {
       uniqueGenres.addAll(movie.genres);
     }
-
     setState(() {
       _allGenres = uniqueGenres.toList()..sort();
     });
   }
 
+  // Agrega o quita una película de la lista de marcadores (NO borra de la lista principal)
+  void _toggleWatchlist(String movieId) {
+    setState(() {
+      if (_watchlistIds.contains(movieId)) {
+        _watchlistIds.remove(movieId);
+      } else {
+        _watchlistIds.add(movieId);
+      }
+    });
+  }
 
+  // Aplica los filtros a la lista original
   void _applyFilters() {
-    // Parse Inputs (Handle empty text as null)
     final double? minRating = double.tryParse(_minRatingController.text);
     final double? maxRating = double.tryParse(_maxRatingController.text);
     final int? minVotes = int.tryParse(_minVotesController.text);
 
     setState(() {
       _filteredMovies = widget.initialMovies.where((movie) {
-        // --- Excluded Genres (NOT Logic) ---
-        // If "Horror" is selected, hide matches.
-        // (First we try to exclude the movie so even if it has other desired attributes,
-        // this one weighs more)
-        if (_excludedGenres.isNotEmpty) {
-          for (var genre in _excludedGenres) {
-            // Found a excluded genre
-            if (movie.genres.contains(genre)) return false; 
-          }
-        }
-        
-        
-        // --- Included Genres (OR Logic) ---
-        // If "Action" AND "Comedy" are selected, show movies that have EITHER.
+        // Filtro Géneros Incluidos (OR)
         if (_includedGenres.isNotEmpty) {
            bool hasMatch = false;
            for (var genre in _includedGenres) {
@@ -77,110 +91,32 @@ class _HomeScreenState extends State<HomeScreen> {
                break;
              }
            }
-           // Movie doesn't have any of the required genres
-           if (!hasMatch) return false; 
+           if (!hasMatch) return false;
         }
-      
 
-        // --- Rating Range ---
+        // Filtro Géneros Excluidos (NOT)
+        if (_excludedGenres.isNotEmpty) {
+          for (var genre in _excludedGenres) {
+            if (movie.genres.contains(genre)) return false;
+          }
+        }
+
+        // Filtro Rating
         if (minRating != null && movie.rating < minRating) return false;
         if (maxRating != null && movie.rating > maxRating) return false;
 
-        // --- Vote Count ---
+        // Filtro Votos
         if (minVotes != null && movie.numVotes < minVotes) return false;
 
-        // If it survived all checks, keep it!
         return true;
       }).toList();
     });
   }
 
-  // -----------------< OVERRIDES >-------------------------
+  // --- LÓGICA DE UI AUXILIAR ---
 
-  @override
-  void initState() {
-    super.initState();
-    _filteredMovies = widget.initialMovies; // Start with filtered movies as all movies
-    _extractUniqueGenres(); // Run extraction as soon as this screen loads
-  }
-
-  @override
-  void dispose() {
-    // Always clean up controllers
-    _minRatingController.dispose();
-    _maxRatingController.dispose();
-    _minVotesController.dispose();
-    super.dispose();
-  }
-
-  // -----------------< MAIN STRUCTURE >-------------------------
-
-  @override
-  Widget build(BuildContext context) {
-    // Access theme colors for easier usage
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Scaffold(
-      // Stack allows to put a floating nav bar in the bottom
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Column(
-              children: [
-                const SizedBox(height: 20),
-                // 1. HEADER
-                Text(
-                  "RECOMENDACIONES",
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    color: colorScheme.primary, // Gold color
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 15),
-
-                // 2. COLLAPSIBLE FILTER SECTION
-                _buildFilterSection(theme),
-                const SizedBox(height: 10),
-
-
-                // 3. MOVIE LIST
-                Expanded(
-                  child: ListView.builder(
-                    // Add padding at bottom so the list isn't hidden by the nav bar
-                    padding: const EdgeInsets.only(left: 16, right: 16, top: 10, bottom: 100),
-                    itemCount: _filteredMovies.isEmpty ? 0 : _filteredMovies.length, 
-                    itemBuilder: (context, index) {
-                      if (_filteredMovies.isEmpty) return const SizedBox();
-                      final movie = _filteredMovies[index];
-                      return _buildMovieCard(theme, movie);
-                    },
-                  ),
-                ),
-              ],
-            ),
-
-            // 4. FLOATING NAVIGATION BAR
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: _buildBottomNavBar(theme),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // -----------------< WIDGET BUILDERS >-------------------------
-
-
-  // 
-  //    0. HELPER FOR GENRE SELECTOR POPUP 
-  //
-
+  // Muestra el diálogo para seleccionar géneros
   void _showGenreSelector(BuildContext context, List<String> activeList) {
-    // 1. Calculate which genres are available to add (exclude ones already picked)
     final availableGenres = _allGenres
         .where((genre) => !activeList.contains(genre))
         .toList();
@@ -202,7 +138,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 return ListTile(
                   title: Text(genre, style: const TextStyle(color: Colors.white)),
                   onTap: () {
-                    // 2. Add the genre and close dialog
                     setState(() {
                       activeList.add(genre);
                     });
@@ -224,10 +159,62 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // --- BUILD UI ---
 
-  //
-  //   1. FILTERS SECTION
-  //
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                const SizedBox(height: 20),
+                // HEADER
+                Text(
+                  "RECOMENDACIONES",
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 15),
+
+                // SECCIÓN DE FILTROS
+                _buildFilterSection(theme),
+
+                const SizedBox(height: 10),
+
+                // LISTA DE PELÍCULAS
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.only(left: 16, right: 16, top: 10, bottom: 100),
+                    itemCount: _filteredMovies.length, 
+                    itemBuilder: (context, index) {
+                      final movie = _filteredMovies[index];
+                      return _buildMovieCard(theme, movie);
+                    },
+                  ),
+                ),
+              ],
+            ),
+
+            // NAVEGACIÓN FLOTANTE (Home / Watchlist)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: _buildBottomNavBar(theme),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --- WIDGETS CONSTRUCTORES ---
 
   Widget _buildFilterSection(ThemeData theme) {
     final colorScheme = theme.colorScheme;
@@ -235,12 +222,11 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: colorScheme.surface, // Dark Grey Surface
+        color: colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         children: [
-          // Filter Header (Always visible)
           InkWell(
             onTap: () {
               setState(() {
@@ -255,13 +241,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     "FILTROS",
                     style: theme.textTheme.titleMedium?.copyWith(
-                      color: colorScheme.primary, // Gold
+                      color: colorScheme.primary,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1.2,
                     ),
                   ),
                   Icon(
-                    // Dynamically change the icon based on the flag
                     _isFiltersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
                     color: colorScheme.primary,
                   ),
@@ -270,7 +255,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Filters section Body (Collapsible)
           if (_isFiltersExpanded)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -279,11 +263,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   _buildGenreRow(theme, "Géneros:", _includedGenres, theme.colorScheme.primary),
                   const SizedBox(height: 10),
-                  
                   _buildGenreRow(theme, "Excluir géneros:", _excludedGenres, theme.colorScheme.error),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 10),
 
-                  // Row 3: Rating (Calificación)
+                  // Rating Row
                   Row(
                     children: [
                       Text("Calificación: ", style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey)),
@@ -299,7 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 10),
 
-                  // Row 4: Num Votes
+                  // Votes Row
                   Row(
                     children: [
                       Text("Número de votos: ", style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey)),
@@ -315,8 +298,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-
-  // Builds the whole row from the label to the dynamically changing genre tags
   Widget _buildGenreRow(ThemeData theme, String label, List<String> activeList, Color chipColor) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,26 +312,20 @@ class _HomeScreenState extends State<HomeScreen> {
             spacing: 8,
             runSpacing: 4,
             children: [
-              // Map the active list to chips
               ...activeList.map((genre) => _buildChip(theme, genre, chipColor, () {
-                setState(() {
-                  activeList.remove(genre);
-                });
+                setState(() => activeList.remove(genre));
                 _applyFilters();
               })),
-
-              // The "+" Add Button
+              
               InkWell(
-                onTap: () {
-                  _showGenreSelector(context, activeList);
-                }, 
+                onTap: () => _showGenreSelector(context, activeList),
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withOpacity(0.2),
+                    color: chipColor.withOpacity(0.2),
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Icon(Icons.add, size: 16, color: theme.colorScheme.primary),
+                  child: Icon(Icons.add, size: 16, color: chipColor),
                 ),
               )
             ],
@@ -360,15 +335,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Build the tag for each genre
   Widget _buildChip(ThemeData theme, String label, Color color, VoidCallback onTap) {
     return InkWell(
-      onTap: onTap, // Tapping creates the removal action
+      onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: color, 
+          color: color,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
@@ -379,7 +353,6 @@ class _HomeScreenState extends State<HomeScreen> {
               style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12),
             ),
             const SizedBox(width: 4),
-            // Tiny 'X' icon to indicate it is removable
             const Icon(Icons.close, size: 12, color: Colors.black54)
           ],
         ),
@@ -387,16 +360,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-
-  // InputFields builder
   Widget _buildSmallInput(ThemeData theme, TextEditingController controller, {double? width}) {
     return SizedBox(
       width: width,
       height: 30,
       child: TextField(
-        controller: controller, // <--- Connect controller
-        keyboardType: TextInputType.number, // <--- Numeric keyboard
-        onChanged: (_) => _applyFilters(), // <--- Trigger filter on every keystroke
+        controller: controller,
+        keyboardType: TextInputType.number,
+        onChanged: (_) => _applyFilters(),
         style: const TextStyle(fontSize: 12, color: Colors.white),
         decoration: InputDecoration(
           contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
@@ -415,81 +386,97 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  //
-  //   2. MOVIE CARDS
-  //
-  Widget _buildMovieCard(ThemeData theme, Movie? movie) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      height: 80,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          // Left: Image Placeholder
-          Container(
-            width: 80,
-            decoration: const BoxDecoration(
-              color: Colors.grey, // Placeholder color
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(10),
-                bottomLeft: Radius.circular(10),
+  Widget _buildMovieCard(ThemeData theme, Movie movie) {
+    // Tarjeta de película con navegación al presionar
+    return InkWell(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => MovieDetailScreen(
+              movie: movie,
+              isInitiallySaved: _watchlistIds.contains(movie.id),
+              onToggleSave: _toggleWatchlist, // Pasamos el callback
+            ),
+          ),
+        ).then((_) {
+            // Refrescamos estado al volver por si cambió algo en detalle
+            setState(() {});
+        });
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        height: 80,
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            // Imagen
+            Container(
+              width: 80,
+              decoration: const BoxDecoration(
+                color: Colors.grey,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(10),
+                  bottomLeft: Radius.circular(10),
+                ),
+              ),
+              child: movie.posterUrl.isNotEmpty
+                  ? ClipRRect(
+                      borderRadius: const BorderRadius.only(topLeft: Radius.circular(10), bottomLeft: Radius.circular(10)),
+                      child: Image.network(movie.posterUrl, fit: BoxFit.cover),
+                    )
+                  : const Icon(Icons.image, color: Colors.black26),
+            ),
+            
+            // Título y Año
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      movie.title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      "${movie.releaseYear}",
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                ),
               ),
             ),
-            child: movie != null && movie.posterUrl.isNotEmpty
-                ? ClipRRect(
-                    borderRadius: const BorderRadius.only(topLeft: Radius.circular(10), bottomLeft: Radius.circular(10)),
-                    child: Image.network(movie.posterUrl, fit: BoxFit.cover),
-                  )
-                : const Icon(Icons.image, color: Colors.black26),
-          ),
-          
-          // Center: Title
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
+
+            // Rating
+            Padding(
+              padding: const EdgeInsets.only(right: 16.0),
+              child: Row(
                 children: [
+                  Icon(Icons.star, color: theme.colorScheme.primary, size: 18),
+                  const SizedBox(width: 4),
                   Text(
-                    movie?.title ?? "Sín datos",
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
+                    movie.rating.toString(),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
             ),
-          ),
-
-          // Right: Rating
-          Padding(
-            padding: const EdgeInsets.only(right: 16.0),
-            child: Row(
-              children: [
-                Icon(Icons.star, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 4),
-                Text(
-                  movie?.rating.toString() ?? "0.0",
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-
-
-  //
-  // 3. NAVIGATION BAR
-  //
 
   Widget _buildBottomNavBar(ThemeData theme) {
     return Container(
@@ -497,7 +484,7 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       width: 200,
       decoration: BoxDecoration(
-        color: theme.colorScheme.primary, // Gold background
+        color: theme.colorScheme.primary,
         borderRadius: BorderRadius.circular(30),
         boxShadow: [
           BoxShadow(
@@ -510,9 +497,39 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          Icon(Icons.home, color: theme.colorScheme.surface, size: 30), // Home Icon
-          Container(width: 1, height: 24, color: Colors.black26), // Separator line
-          Icon(Icons.access_time, color: theme.colorScheme.surface, size: 28), // Watchlist Icon
+          IconButton(
+            icon: Icon(Icons.home, color: theme.colorScheme.surface, size: 30),
+            onPressed: () {
+              // Ya estamos en home
+            },
+          ),
+          
+          Container(width: 1, height: 24, color: Colors.black26),
+          
+          // NAVEGACIÓN A WATCHLIST
+          IconButton(
+            icon: Icon(Icons.access_time, color: theme.colorScheme.surface, size: 28),
+            onPressed: () {
+              // Filtramos las películas que están guardadas en el Set
+              final savedMovies = widget.initialMovies
+                  .where((m) => _watchlistIds.contains(m.id))
+                  .toList();
+
+              // Navegamos a la lista, pasando la función onRemove
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => WatchlistScreen(
+                    watchlistMovies: savedMovies,
+                    onRemove: _toggleWatchlist, // IMPORTANTE: Pasamos la función para eliminar
+                  ),
+                ),
+              ).then((_) {
+                 // Al volver de la lista, actualizamos la UI para refrescar cualquier cambio
+                 setState(() {});
+              });
+            },
+          ),
         ],
       ),
     );
